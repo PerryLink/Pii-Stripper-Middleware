@@ -21,7 +21,7 @@ class TestGetOpenAIClient:
         from pii_stripper_middleware.utils import get_openai_client
 
         with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-test-key"}):
-            with patch("pii_stripper_middleware.utils.OpenAI") as mock_openai:
+            with patch("openai.OpenAI") as mock_openai:
                 mock_openai.return_value = MagicMock()
                 client = get_openai_client()
                 mock_openai.assert_called_once_with(api_key="sk-test-key")
@@ -29,7 +29,7 @@ class TestGetOpenAIClient:
     def test_uses_arg_api_key(self):
         from pii_stripper_middleware.utils import get_openai_client
 
-        with patch("pii_stripper_middleware.utils.OpenAI") as mock_openai:
+        with patch("openai.OpenAI") as mock_openai:
             mock_openai.return_value = MagicMock()
             get_openai_client(api_key="sk-arg-key")
             call_kwargs = mock_openai.call_args[1]
@@ -38,7 +38,7 @@ class TestGetOpenAIClient:
     def test_uses_base_url(self):
         from pii_stripper_middleware.utils import get_openai_client
 
-        with patch("pii_stripper_middleware.utils.OpenAI") as mock_openai:
+        with patch("openai.OpenAI") as mock_openai:
             mock_openai.return_value = MagicMock()
             get_openai_client(api_key="sk-key", base_url="https://proxy.example.com/v1")
             call_kwargs = mock_openai.call_args[1]
@@ -48,7 +48,7 @@ class TestGetOpenAIClient:
         from pii_stripper_middleware.utils import get_openai_client
 
         with patch.dict(os.environ, {"OPENAI_API_KEY": "sk-env-key"}):
-            with patch("pii_stripper_middleware.utils.OpenAI") as mock_openai:
+            with patch("openai.OpenAI") as mock_openai:
                 mock_openai.return_value = MagicMock()
                 get_openai_client(api_key="sk-override-key")
                 call_kwargs = mock_openai.call_args[1]

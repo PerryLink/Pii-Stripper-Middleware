@@ -142,6 +142,10 @@ print(restored)
 # → "Client John's phone is 13812345678, ID: 110101199001011234"
 ```
 
+Placeholders and the mapping are session-scoped: they persist across `strip()` calls so earlier
+placeholders keep their original values during a multi-turn conversation. Call
+`stripper.clear()` to start a fresh session.
+
 ### Integrated with OpenAI
 
 ```python
@@ -193,7 +197,7 @@ strip options:
   TEXT                   Text to process
   --file, -f PATH        Input file path
   --output, -o PATH      Output file path
-  --show-mapping         Print replacement mapping (default: on)
+  --show-mapping         Print original text and replacement mapping (default: off)
   --no-nlp               Disable NLP, use regex only
   --env-file PATH        Path to .env file
 
@@ -224,6 +228,8 @@ chat options:
 - **No disk writes** — raw PII is held only in memory and released when the process exits.
 - **What AI receives** — only placeholder tokens; real sensitive values never leave your machine.
 - **Conversation history** — in interactive mode, history stores anonymized text only.
+- **No accidental echo** — `strip` hides the original text by default; pass `--show-mapping` to
+  print it explicitly.
 
 ## Development
 

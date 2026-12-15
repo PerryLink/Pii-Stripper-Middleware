@@ -3,7 +3,7 @@
 """
 
 import pytest
-from pii_stripper_middleware.core import PIIStripper
+from pii_stripper_middleware.core import PIIEntity, PIIStripper
 
 
 # ---------------------------------------------------------------------------
@@ -118,11 +118,12 @@ class TestMapping:
         assert "<PHONE_1>" in stripper.mapping
         assert stripper.mapping["<PHONE_1>"] == "13812345678"
 
-    def test_mapping_reset_on_new_strip(self, stripper):
+    def test_mapping_persists_across_strips(self, stripper):
         stripper.strip("第一条 13812345678")
         stripper.strip("第二条 18900000000")
-        # 第二次 strip 后，映射只包含第二条的实体
-        assert stripper.mapping.get("<PHONE_1>") == "18900000000"
+        # 会话级映射保留两轮的实体，且编号递增
+        assert stripper.mapping.get("<PHONE_1>") == "13812345678"
+        assert stripper.mapping.get("<PHONE_2>") == "18900000000"
 
     def test_mapping_is_copy(self, stripper):
         stripper.strip("电话：13812345678")
@@ -130,6 +131,35 @@ class TestMapping:
         m["fake"] = "tampered"
         # 修改副本不影响内部状态
         assert "fake" not in stripper.mapping
+
+    def test_clear_resets_session_mapping(self, stripper):
+        stripper.strip("第一条 13812345678")
+        stripper.clear()
+        assert stripper.mapping == {}
+
+        result = stripper.strip("第二条 18900000000")
+        assert result == "第二条 <PHONE_1>"
+        assert stripper.mapping == {"<PHONE_1>": "18900000000"}
+
+    def test_multi_turn_placeholders_do_not_cross_wire(self, stripper):
+        """多轮对话中旧占位符必须还原为旧值，不能被新值覆盖。"""
+        first = stripper.strip("我的电话是 13812345678")
+        assert first == "我的电话是 <PHONE_1>"
+
+        second = stripper.strip("我的电话是 13900001111")
+        assert second == "我的电话是 <PHONE_2>"
+
+        restored = stripper.restore("好的，我记得 <PHONE_1>，也有 <PHONE_2>")
+        assert "13812345678" in restored
+        assert "13900001111" in restored
+        assert "<PHONE_1>" not in restored
+        assert "<PHONE_2>" not in restored
+
+    def test_multi_turn_same_value_reuses_placeholder(self, stripper):
+        stripper.strip("我的电话是 13812345678")
+        second = stripper.strip("再重复一次 13812345678")
+        assert second == "再重复一次 <PHONE_1>"
+        assert len(stripper.mapping) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -189,6 +219,14 @@ class TestOverlapResolution:
         result = stripper.strip(text)
         # 结果中不应有原始数字，且不会崩溃
         assert isinstance(result, str)
+
+    def test_higher_score_entity_wins_overlap(self, stripper):
+        low = PIIEntity(text="aaa", entity_type="PHONE_NUMBER", start=0, end=3, score=0.55)
+        high = PIIEntity(text="bb", entity_type="PHONE_NUMBER", start=2, end=4, score=0.99)
+
+        result = stripper._resolve_overlaps([low, high])
+
+        assert [entity.text for entity in result] == ["bb"]
 
 
 # ---------------------------------------------------------------------------

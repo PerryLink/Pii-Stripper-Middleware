@@ -98,16 +98,23 @@ class PIIStripper:
         """
         将文本中的 PII 替换为占位符。
 
+        占位符计数与映射在实例生命周期内持续存在（会话级），因此多轮对话中
+        同一原始值始终复用同一占位符，旧的占位符也不会被重新分配给新值。
+        如需开始新的会话，请调用 :meth:`clear`。
+
         Args:
             text: 待脱敏的原始文本。
 
         Returns:
             脱敏后的文本，PII 已被 <TYPE_N> 格式的占位符替代。
         """
-        self._reset()
         entities = self._detect_entities(text)
         entities = self._resolve_overlaps(entities)
         return self._apply_replacements(text, entities)
+
+    def clear(self) -> None:
+        """清空会话级映射与占位符计数，开始一个新的会话。"""
+        self._reset()
 
     def restore(self, text: str) -> str:
         """
@@ -230,7 +237,7 @@ class PIIStripper:
     # ------------------------------------------------------------------
 
     def _reset(self) -> None:
-        """在每次 strip() 调用前重置内部状态。"""
+        """重置会话级内部状态（由 :meth:`clear` 调用）。"""
         self._placeholder_counter = {}
         self._placeholder_map = {}
         self._value_map = {}
@@ -303,22 +310,25 @@ class PIIStripper:
         """
         解决重叠实体冲突。
 
-        策略：按起始位置排序，遇到与已选实体重叠的实体时，
-        优先保留置信度更高的那个（先到先得，同位置取高分）。
+        策略：优先保留置信度更高的实体；置信度相同时优先保留起始位置更靠前、
+        更长的实体。与已选实体重叠的实体将被丢弃。
         """
         if not entities:
             return []
 
-        # 先按起始位置升序，同位置按分数降序
-        sorted_ents = sorted(entities, key=lambda e: (e.start, -e.score))
+        sorted_ents = sorted(
+            entities,
+            key=lambda e: (-e.score, e.start, -(e.end - e.start)),
+        )
 
         result: list[PIIEntity] = []
-        last_end = -1
         for entity in sorted_ents:
-            if entity.start >= last_end:
+            if all(
+                entity.end <= kept.start or entity.start >= kept.end
+                for kept in result
+            ):
                 result.append(entity)
-                last_end = entity.end
-        return result
+        return sorted(result, key=lambda e: e.start)
 
     def _apply_replacements(self, text: str, entities: list[PIIEntity]) -> str:
         """

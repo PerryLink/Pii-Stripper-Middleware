@@ -36,6 +36,32 @@ class TestStripCommand:
         assert result.exit_code == 0
         assert "hello@world.org" not in result.output
 
+    def test_strip_default_does_not_print_original(self):
+        result = runner.invoke(app, ["strip", "联系 13812345678", "--no-nlp"])
+        assert result.exit_code == 0
+        assert "13812345678" not in result.output
+        assert "原始文本" not in result.output
+
+    def test_strip_show_mapping_is_opt_in(self):
+        result = runner.invoke(
+            app, ["strip", "联系 13812345678", "--no-nlp", "--show-mapping"]
+        )
+        assert result.exit_code == 0
+        assert "13812345678" in result.output
+        assert "原始文本" in result.output
+
+    def test_strip_markup_in_input_does_not_crash(self):
+        result = runner.invoke(app, ["strip", "正常[/red]文本", "--no-nlp"])
+        assert result.exit_code == 0
+        assert "正常[/red]文本" in result.output
+
+    def test_strip_markup_in_show_mapping_does_not_crash(self):
+        result = runner.invoke(
+            app, ["strip", "正常[/red]文本", "--no-nlp", "--show-mapping"]
+        )
+        assert result.exit_code == 0
+        assert "正常[/red]文本" in result.output
+
     def test_strip_no_input_exits_with_error(self):
         result = runner.invoke(app, ["strip"])
         assert result.exit_code != 0
@@ -88,4 +114,18 @@ class TestChatCommand:
             )
         assert result.exit_code == 0
         # AI 回复中的占位符应被还原
+        assert "13812345678" in result.output
+
+    def test_chat_markup_in_reply_does_not_crash(self):
+        mock_client = MagicMock()
+        mock_response = MagicMock()
+        mock_response.choices[0].message.content = "收到 [red]标记[/red] 与 <PHONE_1>。"
+        mock_client.chat.completions.create.return_value = mock_response
+
+        with patch("pii_stripper_middleware.cli.get_openai_client", return_value=mock_client):
+            result = runner.invoke(
+                app,
+                ["chat", "联系 13812345678", "--no-nlp", "--api-key", "sk-test"],
+            )
+        assert result.exit_code == 0
         assert "13812345678" in result.output

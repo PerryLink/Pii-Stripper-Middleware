@@ -12,6 +12,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.table import Table
@@ -42,9 +43,9 @@ err_console = Console(stderr=True, style="bold red")
 def _show_strip_panel(original: str, anonymized: str, mapping: dict[str, str]) -> None:
     """以 Rich 面板格式展示脱敏前后对比及映射表。"""
     console.print()
-    console.print(Panel(original, title="[red]原始文本[/red]", border_style="red"))
+    console.print(Panel(escape(original), title="[red]原始文本[/red]", border_style="red"))
     console.print(Panel(
-        f"[bold green]{anonymized}[/bold green]",
+        f"[bold green]{escape(anonymized)}[/bold green]",
         title="[green]脱敏后文本[/green]",
         border_style="green",
     ))
@@ -53,7 +54,7 @@ def _show_strip_panel(original: str, anonymized: str, mapping: dict[str, str]) -
         table.add_column("占位符", style="cyan", no_wrap=True)
         table.add_column("原始值", style="yellow")
         for placeholder, original_val in mapping.items():
-            table.add_row(placeholder, original_val)
+            table.add_row(escape(placeholder), escape(original_val))
         console.print(table)
 
 
@@ -79,13 +80,13 @@ def _do_single_chat(
 
     if verbose:
         console.print(Panel(
-            f"[dim]{raw_response}[/dim]",
+            f"[dim]{escape(raw_response)}[/dim]",
             title="[yellow]AI 原始回复（含占位符）[/yellow]",
             border_style="yellow",
         ))
 
     console.print(Panel(
-        restored,
+        escape(restored),
         title="[bold green]AI 回复[/bold green]",
         border_style="green",
     ))
@@ -102,8 +103,8 @@ def _run_interactive_chat(
         "[bold]欢迎使用 PII 脱敏对话助手！[/bold]\n\n"
         "您的消息将自动脱敏后发送给 AI，回复中的占位符会自动还原。\n"
         "命令：[bold red]quit / exit[/bold red] 退出，"
-        "[bold yellow]clear[/bold yellow] 清空历史，"
-        "[bold cyan]mapping[/bold cyan] 查看上一条映射",
+        "[bold yellow]clear[/bold yellow] 清空历史与映射，"
+        "[bold cyan]mapping[/bold cyan] 查看当前会话映射",
         title="[bold cyan]🔒 PII Stripper Chat[/bold cyan]",
         border_style="cyan",
     ))
@@ -125,12 +126,13 @@ def _run_interactive_chat(
 
         if cmd == "clear":
             history.clear()
-            console.print("[dim]对话历史已清空[/dim]")
+            stripper.clear()
+            console.print("[dim]对话历史与映射已清空[/dim]")
             continue
 
         if cmd == "mapping":
             if stripper.mapping:
-                _show_strip_panel("（上一条消息）", "（见映射表）", stripper.mapping)
+                _show_strip_panel("（当前会话）", "（见映射表）", stripper.mapping)
             else:
                 console.print("[dim]暂无映射记录[/dim]")
             continue
@@ -146,7 +148,7 @@ def _run_interactive_chat(
             table.add_column("占位符", style="cyan")
             table.add_column("原始值", style="yellow")
             for ph, orig in stripper.mapping.items():
-                table.add_row(ph, orig)
+                table.add_row(escape(ph), escape(orig))
             console.print(table)
 
         # 请求 AI
@@ -156,7 +158,7 @@ def _run_interactive_chat(
                     client, anonymized, model=model, history=history
                 )
         except Exception as exc:
-            err_console.print(f"请求失败：{exc}")
+            err_console.print(f"请求失败：{escape(str(exc))}")
             continue
 
         # 更新历史（存储脱敏文本，避免历史中出现真实 PII）
@@ -166,9 +168,9 @@ def _run_interactive_chat(
         restored = stripper.restore(raw_response)
 
         if verbose:
-            console.print(f"[dim]AI 原始回复（含占位符）：{raw_response}[/dim]")
+            console.print(f"[dim]AI 原始回复（含占位符）：{escape(raw_response)}[/dim]")
 
-        console.print(f"\n[bold green]AI[/bold green]: {restored}\n")
+        console.print(f"\n[bold green]AI[/bold green]: {escape(restored)}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +184,7 @@ def strip(
     file: Optional[Path] = typer.Option(None, "--file", "-f", help="输入文件路径"),
     output: Optional[Path] = typer.Option(None, "--output", "-o", help="输出文件路径"),
     show_mapping: bool = typer.Option(
-        True, "--show-mapping/--no-show-mapping", help="是否显示替换映射表"
+        False, "--show-mapping/--no-show-mapping", help="是否显示原文与替换映射表（默认关闭）"
     ),
     no_nlp: bool = typer.Option(False, "--no-nlp", help="禁用 NLP，仅使用正则表达式"),
     env_file: Optional[Path] = typer.Option(None, "--env-file", help=".env 文件路径"),
@@ -200,7 +202,7 @@ def strip(
 
     if file:
         if not file.exists():
-            err_console.print(f"文件不存在：{file}")
+            err_console.print(f"文件不存在：{escape(str(file))}")
             raise typer.Exit(1)
         input_text = file.read_text(encoding="utf-8")
     elif text:
@@ -217,12 +219,12 @@ def strip(
     if show_mapping:
         _show_strip_panel(input_text, anonymized, stripper.mapping)
     else:
-        console.print(anonymized)
+        console.print(escape(anonymized))
 
     if output:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(anonymized, encoding="utf-8")
-        console.print(f"\n[dim]结果已保存到：{output}[/dim]")
+        console.print(f"\n[dim]结果已保存到：{escape(str(output))}[/dim]")
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +263,7 @@ def chat(
     try:
         client = get_openai_client(api_key=api_key, base_url=base_url)
     except (ValueError, ImportError) as exc:
-        err_console.print(str(exc))
+        err_console.print(escape(str(exc)))
         raise typer.Exit(1)
 
     stripper = PIIStripper(use_nlp=not no_nlp)
@@ -272,7 +274,7 @@ def chat(
         try:
             _do_single_chat(client, stripper, text, model, verbose)
         except Exception as exc:
-            err_console.print(f"请求失败：{exc}")
+            err_console.print(f"请求失败：{escape(str(exc))}")
             raise typer.Exit(1)
     else:
         err_console.print(
@@ -323,6 +325,8 @@ def demo(
 
     for i, (label, text) in enumerate(demo_cases, 1):
         console.rule(f"[bold yellow]示例 {i}：{label}[/bold yellow]")
+        # 每个演示案例是独立会话：清空映射，避免上一案例的占位符串入下一案例。
+        stripper.clear()
         anonymized = stripper.strip(text)
         _show_strip_panel(text, anonymized, stripper.mapping)
         console.print()
